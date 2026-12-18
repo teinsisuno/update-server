@@ -222,3 +222,36 @@ func TestReleaseActionsWrongApp(t *testing.T) {
 func itoa(n int64) string {
 	return strconv.FormatInt(n, 10)
 }
+
+func TestAdminReleaseDownload(t *testing.T) {
+	e := newTestEnv(t)
+	c, csrf := e.login(t)
+	content := []byte("admin-download-bytes")
+	if rec := e.uploadRelease(t, c, csrf, "windows", "1.0.0", "app.exe", content); rec.Code != 303 {
+		t.Fatalf("upload status = %d", rec.Code)
+	}
+	rel, err := e.st.GetRelease(e.app.ID, "windows", "1.0.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := "/admin/apps/hris/releases/" + itoa(rel.ID) + "/download"
+
+	if rec := e.get(path, nil); rec.Code != 303 || rec.Header().Get("Location") != "/admin/login" {
+		t.Fatalf("unauth download status=%d location=%q", rec.Code, rec.Header().Get("Location"))
+	}
+	rec := e.getWithCookie(path, c)
+	if rec.Code != 200 || !bytes.Equal(rec.Body.Bytes(), content) {
+		t.Fatalf("admin download status=%d body=%q", rec.Code, rec.Body.String())
+	}
+	if disp := rec.Header().Get("Content-Disposition"); !strings.Contains(disp, "app.exe") {
+		t.Fatalf("Content-Disposition = %q", disp)
+	}
+
+	other := &store.App{Slug: "other", Name: "Other", APIKey: "upd_other", Active: true}
+	if err := e.st.CreateApp(other); err != nil {
+		t.Fatal(err)
+	}
+	if rec := e.getWithCookie("/admin/apps/other/releases/"+itoa(rel.ID)+"/download", c); rec.Code != 404 {
+		t.Fatalf("wrong-app download status = %d, want 404", rec.Code)
+	}
+}

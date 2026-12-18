@@ -1,6 +1,7 @@
 package updateclient
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -166,4 +167,54 @@ func TestDownloadResolvesRelativeURL(t *testing.T) {
 		t.Fatalf("content = %q", got)
 	}
 	_ = strings.TrimSpace
+}
+
+func TestDownloadRejectsMissingSHA(t *testing.T) {
+	content := []byte("unsigned-content")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write(content)
+	}))
+	defer srv.Close()
+
+	info := &UpdateInfo{
+		App: "hris", Platform: "windows", Latest: "2.0.0", HasUpdate: true,
+		Release: &ReleaseInfo{Version: "2.0.0", File: FileInfo{
+			Name: "app.exe", Size: int64(len(content)), SHA256: "", DownloadURL: srv.URL + "/dl/app.exe",
+		}},
+	}
+	dest := filepath.Join(t.TempDir(), "app.exe")
+	if _, err := New(Config{BaseURL: srv.URL}).Download(context.Background(), info, dest, nil); err == nil {
+		t.Fatal("expected error when release has no sha256")
+	}
+	if _, err := os.Stat(dest); !os.IsNotExist(err) {
+		t.Fatal("dest should not exist when sha256 missing")
+	}
+	if _, err := os.Stat(dest + ".tmp"); !os.IsNotExist(err) {
+		t.Fatal("tmp should not exist when sha256 missing")
+	}
+}
+
+func TestDownloadRejectsOversizedResponse(t *testing.T) {
+	content := bytes.Repeat([]byte("x"), 64)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write(content)
+	}))
+	defer srv.Close()
+
+	info := &UpdateInfo{
+		App: "hris", Platform: "windows", Latest: "2.0.0", HasUpdate: true,
+		Release: &ReleaseInfo{Version: "2.0.0", File: FileInfo{
+			Name: "app.exe", Size: 10, SHA256: shaHex(content[:10]), DownloadURL: srv.URL + "/dl/app.exe",
+		}},
+	}
+	dest := filepath.Join(t.TempDir(), "app.exe")
+	if _, err := New(Config{BaseURL: srv.URL}).Download(context.Background(), info, dest, nil); err == nil {
+		t.Fatal("expected size mismatch error")
+	}
+	if _, err := os.Stat(dest); !os.IsNotExist(err) {
+		t.Fatal("dest should not exist after oversized response")
+	}
+	if _, err := os.Stat(dest + ".tmp"); !os.IsNotExist(err) {
+		t.Fatal("tmp should not exist after oversized response")
+	}
 }

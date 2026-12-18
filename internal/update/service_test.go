@@ -275,3 +275,48 @@ func TestWebZipSlipRejected(t *testing.T) {
 		t.Fatal("zip slip escaped data dir")
 	}
 }
+
+func TestWebRejectedUploadKeepsRolledBackLatest(t *testing.T) {
+	svc, app := newTestService(t)
+	r1, err := svc.SaveRelease(app, "web", "1.0.0", "", "v1.zip", bytes.NewReader(makeZip(t, map[string]string{"index.html": "v1"})))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.SaveRelease(app, "web", "2.0.0", "", "v2.zip", bytes.NewReader(makeZip(t, map[string]string{"index.html": "v2"}))); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.SetLatest(app, r1.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	// Rejected zip-slip upload must leave latest pointer and deployed build untouched.
+	_, err = svc.SaveRelease(app, "web", "3.0.0", "", "bad.zip", bytes.NewReader(makeZip(t, map[string]string{"../evil.txt": "evil"})))
+	if !errors.Is(err, ErrBadFile) {
+		t.Fatalf("err = %v, want ErrBadFile", err)
+	}
+	// Corrupt (non-zip) upload likewise.
+	_, err = svc.SaveRelease(app, "web", "3.0.1", "", "bad2.zip", strings.NewReader("not a zip"))
+	if !errors.Is(err, ErrBadFile) {
+		t.Fatalf("corrupt zip err = %v, want ErrBadFile", err)
+	}
+
+	latest, err := svc.Store.GetLatestRelease(app.ID, "web")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if latest.Version != "1.0.0" {
+		t.Fatalf("latest pointer moved to %s after rejected upload, want 1.0.0", latest.Version)
+	}
+	if got := readWebFile(t, svc, "index.html"); got != "v1" {
+		t.Fatalf("deployed index = %q, want v1", got)
+	}
+	if got := readWebVersion(t, svc); got != "1.0.0" {
+		t.Fatalf("version.json = %q, want 1.0.0", got)
+	}
+	if _, err := svc.Store.GetRelease(app.ID, "web", "3.0.0"); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("rejected release stored: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(svc.DataDir, "files", "hris", "web", "3.0.0", "bad.zip")); !os.IsNotExist(err) {
+		t.Fatalf("rejected upload file left behind: %v", err)
+	}
+}

@@ -4,7 +4,9 @@ import (
 	"crypto/subtle"
 	"errors"
 	"log"
+	"mime"
 	"net/http"
+	"os"
 	"regexp"
 	"strconv"
 	"strings"
@@ -316,12 +318,13 @@ func (s *Server) handleEditApp(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	app.Name = name
-	app.Slug = slug
-	app.Description = desc
-	app.Active = active
-	app.Public = public
-	if err := s.Store.UpdateApp(app); err != nil {
+	updated := *app
+	updated.Name = name
+	updated.Slug = slug
+	updated.Description = desc
+	updated.Active = active
+	updated.Public = public
+	if err := s.Store.UpdateApp(&updated); err != nil {
 		if errors.Is(err, store.ErrConflict) {
 			s.renderDetail(w, http.StatusBadRequest, r, app, "", "Slug sudah dipakai aplikasi lain.")
 			return
@@ -329,7 +332,7 @@ func (s *Server) handleEditApp(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
-	http.Redirect(w, r, "/admin/apps/"+app.Slug, http.StatusSeeOther)
+	http.Redirect(w, r, "/admin/apps/"+updated.Slug, http.StatusSeeOther)
 }
 
 func (s *Server) handleUploadRelease(w http.ResponseWriter, r *http.Request) {
@@ -440,6 +443,38 @@ func (s *Server) handleDeleteRelease(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.Redirect(w, r, "/admin/apps/"+app.Slug, http.StatusSeeOther)
+}
+
+func (s *Server) handleAdminReleaseDownload(w http.ResponseWriter, r *http.Request) {
+	app, ok := s.loadApp(w, r)
+	if !ok {
+		return
+	}
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	rel, err := s.Store.GetReleaseByID(id)
+	if errors.Is(err, store.ErrNotFound) || (err == nil && rel.AppID != app.ID) {
+		http.NotFound(w, r)
+		return
+	}
+	if err != nil {
+		http.Error(w, "internal error", http.StatusInternalServerError)
+		return
+	}
+	f, err := os.Open(s.Service.FilePath(app.Slug, rel))
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	defer f.Close()
+	if disp := mime.FormatMediaType("attachment", map[string]string{"filename": rel.Filename}); disp != "" {
+		w.Header().Set("Content-Disposition", disp)
+	}
+	w.Header().Set("Content-Type", "application/octet-stream")
+	http.ServeContent(w, r, rel.Filename, rel.CreatedAt, f)
 }
 
 func (s *Server) handleRotateKey(w http.ResponseWriter, r *http.Request) {

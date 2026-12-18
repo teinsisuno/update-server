@@ -230,3 +230,33 @@ func TestDetailShowsAPIKeyAndUrls(t *testing.T) {
 	}
 	_ = store.App{}
 }
+
+func TestEditAppDuplicateSlugDoesNotRetargetOtherApp(t *testing.T) {
+	e := newTestEnv(t)
+	other := &store.App{Slug: "other", Name: "Other", APIKey: "upd_other", Active: true}
+	if err := e.st.CreateApp(other); err != nil {
+		t.Fatal(err)
+	}
+	c, csrf := e.login(t)
+	rec := e.postForm("/admin/apps/hris/edit", url.Values{
+		"_csrf": {csrf}, "name": {"HRIS"}, "slug": {"other"}, "description": {"x"}, "active": {"1"},
+	}, c)
+	if rec.Code != 400 {
+		t.Fatalf("duplicate slug edit status = %d, want 400", rec.Code)
+	}
+	body := rec.Body.String()
+	if strings.Contains(body, `action="/admin/apps/other/`) {
+		t.Fatalf("error page renders form actions targeting the other app")
+	}
+	if !strings.Contains(body, `action="/admin/apps/hris/edit"`) {
+		t.Fatalf("error page should keep form actions targeting hris")
+	}
+	got, _ := e.st.GetAppBySlug("other")
+	if got.Name != "Other" || got.APIKey != "upd_other" {
+		t.Fatalf("other app mutated: %+v", got)
+	}
+	hris, _ := e.st.GetAppBySlug("hris")
+	if hris.Slug != "hris" || hris.Name != "HRIS" {
+		t.Fatalf("hris unexpectedly changed: %+v", hris)
+	}
+}

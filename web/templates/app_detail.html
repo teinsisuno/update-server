@@ -60,7 +60,7 @@
       <tr>
         <td>{{.Platform}}</td>
         <td>{{.Version}} {{if .IsLatest}}<span class="badge ok">latest</span>{{end}}
-          {{if ne .Platform "web"}}<br><small><a href="/api/v1/apps/{{$.App.Slug}}/{{.Platform}}/download/{{.Version}}">URL unduh</a></small>{{end}}
+          {{if ne .Platform "web"}}<br><small><a href="/admin/apps/{{$.App.Slug}}/releases/{{.ID}}/download">Unduh</a> · <code>/api/v1/apps/{{$.App.Slug}}/{{.Platform}}/download/{{.Version}}</code></small>{{end}}
         </td>
         <td>{{.Filename}}{{if .Notes}}<br><small>{{.Notes}}</small>{{end}}</td>
         <td>{{.Size}}</td>

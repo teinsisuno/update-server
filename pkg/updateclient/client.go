@@ -100,6 +100,9 @@ func (c *Client) Download(ctx context.Context, info *UpdateInfo, destPath string
 	if info == nil || !info.HasUpdate || info.Release == nil {
 		return nil, errors.New("no update to download")
 	}
+	if info.Release.File.SHA256 == "" {
+		return nil, errors.New("release has no sha256")
+	}
 	dl := info.Release.File.DownloadURL
 	if dl == "" {
 		return nil, errors.New("release has no download url")
@@ -144,11 +147,20 @@ func (c *Client) Download(ctx context.Context, info *UpdateInfo, destPath string
 	if total <= 0 {
 		total = resp.ContentLength
 	}
+	if total < 0 {
+		total = 0
+	}
+	body := io.Reader(resp.Body)
+	if info.Release.File.Size > 0 {
+		// Never write more than the declared size plus one byte; a larger
+		// response fails the size check below without filling the disk.
+		body = io.LimitReader(resp.Body, info.Release.File.Size+1)
+	}
 	hasher := sha256.New()
 	buf := make([]byte, 32*1024)
 	var done int64
 	for {
-		n, rerr := resp.Body.Read(buf)
+		n, rerr := body.Read(buf)
 		if n > 0 {
 			if _, werr := f.Write(buf[:n]); werr != nil {
 				f.Close()
@@ -175,7 +187,7 @@ func (c *Client) Download(ctx context.Context, info *UpdateInfo, destPath string
 		return nil, fmt.Errorf("size mismatch: got %d, want %d", done, info.Release.File.Size)
 	}
 	gotSum := hex.EncodeToString(hasher.Sum(nil))
-	if info.Release.File.SHA256 != "" && !strings.EqualFold(gotSum, info.Release.File.SHA256) {
+	if !strings.EqualFold(gotSum, info.Release.File.SHA256) {
 		return nil, fmt.Errorf("sha256 mismatch: got %s, want %s", gotSum, info.Release.File.SHA256)
 	}
 	if err := os.Rename(tmpPath, destPath); err != nil {

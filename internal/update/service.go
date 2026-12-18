@@ -203,13 +203,36 @@ func (s *Service) SaveRelease(app *store.App, platform, version, notes, filename
 		Size:     n,
 		SHA256:   hex.EncodeToString(hasher.Sum(nil)),
 	}
+
+	var stage *webStage
+	if platform == "web" {
+		// Validate and extract before touching the database so a rejected
+		// upload leaves the previous release and latest pointer untouched.
+		st, err := stageWeb(s.DataDir, app.Slug, finalPath, version, time.Now().UTC())
+		if err != nil {
+			os.Remove(finalPath)
+			return nil, err
+		}
+		stage = st
+		defer stage.discard()
+	}
+
+	var prevLatestID int64
+	if platform == "web" {
+		if prev, err := s.Store.GetLatestRelease(app.ID, platform); err == nil {
+			prevLatestID = prev.ID
+		}
+	}
 	if err := s.Store.CreateRelease(rel); err != nil {
 		os.Remove(finalPath)
 		return nil, err
 	}
 	if platform == "web" {
-		if err := extractWeb(s.DataDir, app.Slug, finalPath, rel.Version, rel.CreatedAt); err != nil {
+		if err := stage.commit(); err != nil {
 			s.Store.DeleteRelease(rel.ID)
+			if prevLatestID != 0 {
+				s.Store.SetLatestRelease(app.ID, prevLatestID)
+			}
 			os.Remove(finalPath)
 			return nil, err
 		}
