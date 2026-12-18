@@ -1,0 +1,86 @@
+package httpapi
+
+import (
+	"crypto/subtle"
+	"encoding/json"
+	"errors"
+	"html/template"
+	"net/http"
+
+	"updateserver/internal/auth"
+	"updateserver/internal/config"
+	"updateserver/internal/store"
+	"updateserver/internal/update"
+	"updateserver/web"
+)
+
+type Server struct {
+	Store    *store.Store
+	Service  *update.Service
+	Config   *config.Config
+	Sessions *auth.Sessions
+
+	templates *template.Template
+	mux       *http.ServeMux
+}
+
+func New(st *store.Store, svc *update.Service, cfg *config.Config, sessions *auth.Sessions) (*Server, error) {
+	tmpl, err := template.ParseFS(web.FS, "templates/*.html")
+	if err != nil {
+		return nil, err
+	}
+	s := &Server{
+		Store:     st,
+		Service:   svc,
+		Config:    cfg,
+		Sessions:  sessions,
+		templates: tmpl,
+		mux:       http.NewServeMux(),
+	}
+	s.mux.HandleFunc("GET /healthz", s.handleHealthz)
+	s.mux.HandleFunc("GET /api/v1/apps/{slug}/{platform}/latest", s.handleLatest)
+	s.mux.HandleFunc("GET /api/v1/apps/{slug}/{platform}/download/{version}", s.handleDownload)
+	s.mux.HandleFunc("GET /web/{slug}/{path...}", s.handleWeb)
+	return s, nil
+}
+
+func (s *Server) Handler() http.Handler {
+	return s.mux
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	json.NewEncoder(w).Encode(v)
+}
+
+func writeError(w http.ResponseWriter, status int, msg string) {
+	writeJSON(w, status, map[string]string{"error": msg})
+}
+
+func (s *Server) authorizeApp(r *http.Request, app *store.App) bool {
+	if app.Public {
+		return true
+	}
+	key := r.Header.Get("X-API-Key")
+	if key == "" {
+		key = r.URL.Query().Get("key")
+	}
+	if key == "" {
+		return false
+	}
+	return subtle.ConstantTimeCompare([]byte(key), []byte(app.APIKey)) == 1
+}
+
+func (s *Server) loadActiveApp(w http.ResponseWriter, r *http.Request) (*store.App, bool) {
+	app, err := s.Store.GetAppBySlug(r.PathValue("slug"))
+	if errors.Is(err, store.ErrNotFound) || (err == nil && !app.Active) {
+		writeError(w, http.StatusNotFound, "not found")
+		return nil, false
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal error")
+		return nil, false
+	}
+	return app, true
+}
