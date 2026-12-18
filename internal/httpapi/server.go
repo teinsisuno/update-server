@@ -52,6 +52,9 @@ func New(st *store.Store, svc *update.Service, cfg *config.Config, sessions *aut
 	s.mux.HandleFunc("GET /admin/apps/{slug}", s.requireAdmin(s.handleAppDetail))
 	s.mux.HandleFunc("POST /admin/apps/{slug}/edit", s.requireAdmin(s.handleEditApp))
 	s.mux.HandleFunc("POST /admin/apps/{slug}/rotate-key", s.requireAdmin(s.handleRotateKey))
+	s.mux.HandleFunc("POST /admin/apps/{slug}/releases", s.requireAdmin(s.handleUploadRelease))
+	s.mux.HandleFunc("POST /admin/apps/{slug}/releases/{id}/latest", s.requireAdmin(s.handleSetLatestRelease))
+	s.mux.HandleFunc("POST /admin/apps/{slug}/releases/{id}/delete", s.requireAdmin(s.handleDeleteRelease))
 
 	sub, err := fs.Sub(web.FS, "static")
 	if err != nil {

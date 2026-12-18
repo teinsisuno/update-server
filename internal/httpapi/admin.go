@@ -6,10 +6,12 @@ import (
 	"log"
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"updateserver/internal/auth"
 	"updateserver/internal/store"
+	"updateserver/internal/update"
 )
 
 var slugRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,48}$`)
@@ -322,6 +324,116 @@ func (s *Server) handleEditApp(w http.ResponseWriter, r *http.Request) {
 	if err := s.Store.UpdateApp(app); err != nil {
 		if errors.Is(err, store.ErrConflict) {
 			s.renderDetail(w, http.StatusBadRequest, r, app, "", "Slug sudah dipakai aplikasi lain.")
+			return
+		}
+		http.Error(w, "internal error", http.StatusInternalServerError)
+		return
+	}
+	http.Redirect(w, r, "/admin/apps/"+app.Slug, http.StatusSeeOther)
+}
+
+func (s *Server) handleUploadRelease(w http.ResponseWriter, r *http.Request) {
+	limit := s.Service.MaxUploadBytes + 2<<20
+	r.Body = http.MaxBytesReader(w, r.Body, limit)
+	if err := r.ParseMultipartForm(32 << 20); err != nil {
+		var mbe *http.MaxBytesError
+		if errors.As(err, &mbe) {
+			writeError(w, http.StatusRequestEntityTooLarge, "file too large")
+			return
+		}
+		writeError(w, http.StatusBadRequest, "invalid request")
+		return
+	}
+	if !s.checkCSRF(r) {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+	app, ok := s.loadApp(w, r)
+	if !ok {
+		return
+	}
+	platform := r.FormValue("platform")
+	version := strings.TrimSpace(r.FormValue("version"))
+	notes := r.FormValue("notes")
+	file, header, err := r.FormFile("file")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid file")
+		return
+	}
+	defer file.Close()
+	if s.Service.MaxUploadBytes > 0 && header.Size > s.Service.MaxUploadBytes {
+		writeError(w, http.StatusRequestEntityTooLarge, "file too large")
+		return
+	}
+	_, err = s.Service.SaveRelease(app, platform, version, notes, header.Filename, file)
+	switch {
+	case err == nil:
+		http.Redirect(w, r, "/admin/apps/"+app.Slug, http.StatusSeeOther)
+	case errors.Is(err, update.ErrBadPlatform):
+		writeError(w, http.StatusBadRequest, "invalid platform")
+	case errors.Is(err, update.ErrBadVersion):
+		writeError(w, http.StatusBadRequest, "invalid version")
+	case errors.Is(err, update.ErrBadFile):
+		writeError(w, http.StatusBadRequest, "invalid file")
+	case errors.Is(err, update.ErrTooLarge):
+		writeError(w, http.StatusRequestEntityTooLarge, "file too large")
+	case errors.Is(err, store.ErrConflict):
+		writeError(w, http.StatusConflict, "version already exists")
+	default:
+		writeError(w, http.StatusInternalServerError, "internal error")
+	}
+}
+
+func (s *Server) handleSetLatestRelease(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	if !s.checkCSRF(r) {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+	app, ok := s.loadApp(w, r)
+	if !ok {
+		return
+	}
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	if err := s.Service.SetLatest(app, id); err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			http.NotFound(w, r)
+			return
+		}
+		http.Error(w, "internal error", http.StatusInternalServerError)
+		return
+	}
+	http.Redirect(w, r, "/admin/apps/"+app.Slug, http.StatusSeeOther)
+}
+
+func (s *Server) handleDeleteRelease(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	if !s.checkCSRF(r) {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+	app, ok := s.loadApp(w, r)
+	if !ok {
+		return
+	}
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	if err := s.Service.DeleteRelease(app, id); err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			http.NotFound(w, r)
 			return
 		}
 		http.Error(w, "internal error", http.StatusInternalServerError)
