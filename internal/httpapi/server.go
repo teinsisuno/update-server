@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"html/template"
+	"io/fs"
 	"net/http"
 
 	"updateserver/internal/auth"
@@ -41,6 +42,22 @@ func New(st *store.Store, svc *update.Service, cfg *config.Config, sessions *aut
 	s.mux.HandleFunc("GET /api/v1/apps/{slug}/{platform}/latest", s.handleLatest)
 	s.mux.HandleFunc("GET /api/v1/apps/{slug}/{platform}/download/{version}", s.handleDownload)
 	s.mux.HandleFunc("GET /web/{slug}/{path...}", s.handleWeb)
+
+	s.mux.HandleFunc("GET /admin/login", s.handleLoginGet)
+	s.mux.HandleFunc("POST /admin/login", s.handleLoginPost)
+	s.mux.HandleFunc("POST /admin/logout", s.handleLogout)
+	s.mux.HandleFunc("GET /admin/{$}", s.requireAdmin(s.handleAppsList))
+	s.mux.HandleFunc("GET /admin/apps/new", s.requireAdmin(s.handleNewAppGet))
+	s.mux.HandleFunc("POST /admin/apps", s.requireAdmin(s.handleCreateApp))
+	s.mux.HandleFunc("GET /admin/apps/{slug}", s.requireAdmin(s.handleAppDetail))
+	s.mux.HandleFunc("POST /admin/apps/{slug}/edit", s.requireAdmin(s.handleEditApp))
+	s.mux.HandleFunc("POST /admin/apps/{slug}/rotate-key", s.requireAdmin(s.handleRotateKey))
+
+	sub, err := fs.Sub(web.FS, "static")
+	if err != nil {
+		return nil, err
+	}
+	s.mux.Handle("GET /admin/static/", http.StripPrefix("/admin/static/", http.FileServer(http.FS(sub))))
 	return s, nil
 }
 

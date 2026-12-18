@@ -1,0 +1,86 @@
+{{template "header" .}}
+<section class="card">
+  <div class="row">
+    <h1>{{.App.Name}}</h1>
+    <a class="btn ghost" href="/admin/">Kembali</a>
+  </div>
+  {{if .Msg}}<p class="msg">{{.Msg}}</p>{{end}}
+  {{if .Err}}<p class="error">{{.Err}}</p>{{end}}
+
+  <h2>Pengaturan</h2>
+  <form method="post" action="/admin/apps/{{.App.Slug}}/edit" class="grid">
+    <input type="hidden" name="_csrf" value="{{.CSRF}}">
+    <label>Nama <input name="name" value="{{.App.Name}}" required></label>
+    <label>Slug <input name="slug" value="{{.App.Slug}}" required>
+      {{if .HasReleases}}<small>Slug terkunci karena aplikasi sudah punya rilis.</small>{{end}}
+    </label>
+    <label class="full">Deskripsi <textarea name="description" rows="2">{{.App.Description}}</textarea></label>
+    <label class="check"><input type="checkbox" name="active" value="1" {{if .App.Active}}checked{{end}}> Aktif sebagai sumber update</label>
+    <label class="check"><input type="checkbox" name="public" value="1" {{if .App.Public}}checked{{end}}> Publik (tanpa API key)</label>
+    <div class="full"><button type="submit">Simpan Pengaturan</button></div>
+  </form>
+
+  <h2>API Key</h2>
+  <p><code id="api-key">{{.App.APIKey}}</code>
+    <button type="button" onclick="navigator.clipboard.writeText(document.getElementById('api-key').textContent)">Salin</button>
+  </p>
+  <form method="post" action="/admin/apps/{{.App.Slug}}/rotate-key" onsubmit="return confirm('Ganti API key? Klien lama perlu diperbarui.')">
+    <input type="hidden" name="_csrf" value="{{.CSRF}}">
+    <button type="submit" class="danger">Ganti API Key</button>
+  </form>
+
+  <h2>URL Cek Update</h2>
+  <ul class="urls">
+    {{range .Platforms}}
+    <li><code>/api/v1/apps/{{$.App.Slug}}/{{.}}/latest?current=0.0.0</code></li>
+    {{end}}
+    <li>Web: <code>/web/{{.App.Slug}}/</code></li>
+  </ul>
+
+  <h2>Unggah Rilis</h2>
+  <form method="post" action="/admin/apps/{{.App.Slug}}/releases" enctype="multipart/form-data" class="grid">
+    <input type="hidden" name="_csrf" value="{{.CSRF}}">
+    <label>Platform
+      <select name="platform">
+        {{range .Platforms}}<option value="{{.}}">{{.}}</option>{{end}}
+      </select>
+    </label>
+    <label>Versi <input name="version" placeholder="1.0.0" pattern="\d+\.\d+\.\d+" required></label>
+    <label class="full">Catatan rilis <textarea name="notes" rows="2"></textarea></label>
+    <label class="full">File <input type="file" name="file" required></label>
+    <div class="full"><button type="submit">Unggah</button></div>
+  </form>
+
+  <h2>Rilis</h2>
+  {{if .Releases}}
+  <table>
+    <thead><tr><th>Platform</th><th>Versi</th><th>File</th><th>Ukuran</th><th>Dibuat</th><th>Aksi</th></tr></thead>
+    <tbody>
+    {{range .Releases}}
+      <tr>
+        <td>{{.Platform}}</td>
+        <td>{{.Version}} {{if .IsLatest}}<span class="badge ok">latest</span>{{end}}</td>
+        <td>{{.Filename}}{{if .Notes}}<br><small>{{.Notes}}</small>{{end}}</td>
+        <td>{{.Size}}</td>
+        <td>{{.CreatedAt.Format "2006-01-02 15:04"}}</td>
+        <td class="actions">
+          {{if not .IsLatest}}
+          <form method="post" action="/admin/apps/{{$.App.Slug}}/releases/{{.ID}}/latest">
+            <input type="hidden" name="_csrf" value="{{$.CSRF}}">
+            <button type="submit">Jadikan latest</button>
+          </form>
+          {{end}}
+          <form method="post" action="/admin/apps/{{$.App.Slug}}/releases/{{.ID}}/delete" onsubmit="return confirm('Hapus rilis ini?')">
+            <input type="hidden" name="_csrf" value="{{$.CSRF}}">
+            <button type="submit" class="danger">Hapus</button>
+          </form>
+        </td>
+      </tr>
+    {{end}}
+    </tbody>
+  </table>
+  {{else}}
+  <p>Belum ada rilis.</p>
+  {{end}}
+</section>
+{{template "footer" .}}

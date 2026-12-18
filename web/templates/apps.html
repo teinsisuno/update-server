@@ -1,0 +1,26 @@
+{{template "header" .}}
+<section class="card">
+  <div class="row">
+    <h1>Aplikasi</h1>
+    <a class="btn" href="/admin/apps/new">Tambah Aplikasi</a>
+  </div>
+  {{if .Msg}}<p class="msg">{{.Msg}}</p>{{end}}
+  {{if .Apps}}
+  <table>
+    <thead><tr><th>Nama</th><th>Slug</th><th>Status</th><th>Akses</th></tr></thead>
+    <tbody>
+    {{range .Apps}}
+      <tr>
+        <td><a href="/admin/apps/{{.Slug}}">{{.Name}}</a></td>
+        <td><code>{{.Slug}}</code></td>
+        <td>{{if .Active}}<span class="badge ok">Aktif</span>{{else}}<span class="badge off">Nonaktif</span>{{end}}</td>
+        <td>{{if .Public}}Publik{{else}}API key{{end}}</td>
+      </tr>
+    {{end}}
+    </tbody>
+  </table>
+  {{else}}
+  <p>Belum ada aplikasi. Klik "Tambah Aplikasi" untuk memulai.</p>
+  {{end}}
+</section>
+{{template "footer" .}}

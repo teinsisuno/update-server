@@ -1,0 +1,15 @@
+{{template "header" .}}
+<section class="card narrow">
+  <h1>Masuk Admin</h1>
+  {{if .Err}}<p class="error">{{.Err}}</p>{{end}}
+  <form method="post" action="/admin/login">
+    <label>Username
+      <input name="user" value="{{.User}}" required autofocus>
+    </label>
+    <label>Password
+      <input type="password" name="password" required>
+    </label>
+    <button type="submit">Masuk</button>
+  </form>
+</section>
+{{template "footer" .}}

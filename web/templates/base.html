@@ -1,1 +1,25 @@
-<!doctype html><title>update server</title>
+{{define "header"}}<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Title}} · Update Server</title>
+<link rel="stylesheet" href="/admin/static/style.css">
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="/admin/">Update Server</a>
+  {{if .CSRF}}
+  <form method="post" action="/admin/logout" class="logout">
+    <input type="hidden" name="_csrf" value="{{.CSRF}}">
+    <button type="submit">Logout</button>
+  </form>
+  {{end}}
+</header>
+<main>
+{{end}}
+{{define "footer"}}
+</main>
+</body>
+</html>
+{{end}}

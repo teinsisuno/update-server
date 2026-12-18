@@ -1,0 +1,19 @@
+{{template "header" .}}
+<section class="card narrow">
+  <h1>Tambah Aplikasi</h1>
+  {{if .Err}}<p class="error">{{.Err}}</p>{{end}}
+  <form method="post" action="/admin/apps">
+    <input type="hidden" name="_csrf" value="{{.CSRF}}">
+    <label>Nama
+      <input name="name" value="{{.Name}}" required autofocus>
+    </label>
+    <label>Slug (opsional)
+      <input name="slug" value="{{.Slug}}" placeholder="otomatis dari nama">
+    </label>
+    <label>Deskripsi
+      <textarea name="description" rows="3">{{.Description}}</textarea>
+    </label>
+    <button type="submit">Simpan</button>
+  </form>
+</section>
+{{template "footer" .}}
